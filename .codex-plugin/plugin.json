@@ -1,0 +1,21 @@
+{
+  "interface": {
+    "capabilities": [],
+    "category": "Developer tools",
+    "defaultPrompt": "Use the DeepSeek MCP tools to answer my question.",
+    "developerName": "КТО ТО",
+    "displayName": "DeepSeek Free Desktop",
+    "longDescription": "Desktop-only local MCP integration for the DeepSeek CLI free tier. No DeepSeek API key, payment card, or paid plan is required. The community gateway has a daily quota (currently documented as 30 requests, 60,000 input tokens and 20,000 output tokens). Prompts are relayed through a third-party gateway to DeepSeek. Requires local installation and ChatGPT Desktop MCP support; it does not change ChatGPT's underlying model or add DeepSeek to the model picker.",
+    "shortDescription": "Free DeepSeek on desktop"
+  },
+  "name": "deepseek-chatgpt-helper",
+  "version": "0.2.0",
+  "description": "Desktop-only local MCP bridge to DeepSeek's community free tier. No DeepSeek API key required; daily quota applies.",
+  "author": {
+    "name": "КТО ТО",
+    "email": "andagaindeath3@gmail.com"
+  },
+  "keywords": ["DeepSeek", "MCP", "AI", "free-tier", "desktop"],
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json"
+}
