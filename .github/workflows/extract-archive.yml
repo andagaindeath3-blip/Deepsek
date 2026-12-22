@@ -1,0 +1,43 @@
+name: Extract desktop archive into repository root
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/extract-archive.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Extract archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f deepseek-free-desktop.zip
+          rm -rf /tmp/deepseek-unpack
+          mkdir -p /tmp/deepseek-unpack
+          unzip -q deepseek-free-desktop.zip -d /tmp/deepseek-unpack
+          mapfile -t dirs < <(find /tmp/deepseek-unpack -mindepth 1 -maxdepth 1 -type d)
+          mapfile -t files < <(find /tmp/deepseek-unpack -mindepth 1 -maxdepth 1 -type f)
+          if [ "${#dirs[@]}" -eq 1 ] && [ "${#files[@]}" -eq 0 ]; then
+            cp -a "${dirs[0]}"/. .
+          else
+            cp -a /tmp/deepseek-unpack/. .
+          fi
+          rm -f .github/workflows/extract-archive.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract DeepSeek desktop archive into repository root"
+            git push origin HEAD:main
+          fi
