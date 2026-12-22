@@ -1,33 +1,34 @@
 # DeepSeek Free Desktop + Remote MCP
 
-This repository contains the original local STDIO bridge and a public unauthenticated remote MCP server for Render.
+This repository contains the original local STDIO bridge and a Bearer-protected remote MCP server for Render.
 
 ## Hosted MCP service
 
 - MCP endpoint: `https://deepseek-remote-mcp.onrender.com/mcp`
 - Health check: `https://deepseek-remote-mcp.onrender.com/healthz`
 - Transport: stateless JSON-RPC over Streamable HTTP (POST).
-- Authentication: none. The hosted MCP endpoint is public.
+- Authentication: HTTP Bearer token from the Render `MCP_AUTH_TOKEN` secret.
 - Runtime: Docker on Render.
 
-The service does not require an Authorization header. Anyone who knows the endpoint can call its tools. The DeepSeek free-tier enrollment and quota are shared, so public access can lead to quota exhaustion or abuse. Do not send secrets or confidential information.
+Every POST to `/mcp` must include `Authorization: Bearer <MCP_AUTH_TOKEN>`. Requests without the correct token receive HTTP 401. If the Render secret is missing, the MCP endpoint fails closed with HTTP 503. The `/healthz` endpoint remains public for Render health checks.
 
 ### MCP client configuration
 
-For an MCP client that supports remote Streamable HTTP servers and unauthenticated connections, add a server entry equivalent to:
+For an MCP client that supports remote Streamable HTTP servers with Bearer/API-key authentication, configure the endpoint and supply the Render `MCP_AUTH_TOKEN` as the Bearer token:
 
 ```json
 {
   "mcpServers": {
     "deepseek-remote": {
       "type": "http",
-      "url": "https://deepseek-remote-mcp.onrender.com/mcp"
+      "url": "https://deepseek-remote-mcp.onrender.com/mcp",
+      "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" }
     }
   }
 }
 ```
 
-No Authorization header is required. Keep the endpoint URL exactly as shown.
+Do not put the token in GitHub or source code. Read/copy it only from Render's Environment page and enter it into the MCP client's protected API-key/Bearer authentication field.
 
 ### Available tools
 
@@ -61,6 +62,6 @@ The original local desktop bridge remains separate from the hosted HTTP service.
 python install.py
 ```
 
-## Public access (no authentication)
+## Authentication setup
 
-The hosted MCP endpoint accepts requests without OAuth, Auth0, or a Bearer token. In ChatGPT, select **No authentication** and use the endpoint URL above. This endpoint is public: anyone who discovers the URL can invoke its tools and consume the shared free-tier quota. Rotate or restrict the service if abuse occurs.
+In Render, keep `MCP_AUTH_TOKEN` set as a secret environment variable. In the MCP client, select Bearer/API-key authentication and use the exact same token value. Do not select **No authentication**. If the token must be rotated, update the Render secret and the MCP client's credential together.
