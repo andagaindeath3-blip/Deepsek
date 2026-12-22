@@ -6,7 +6,6 @@ MCP client. The free-tier enrollment and quota are shared by this service.
 """
 from __future__ import annotations
 
-import hmac
 import json
 import os
 import subprocess
@@ -333,15 +332,6 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/mcp":
             self._json(404, {"error": "not_found"})
             return
-        expected_token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
-        if not expected_token:
-            self._json(503, {"error": "mcp_auth_not_configured"})
-            return
-        authorization = self.headers.get("Authorization", "")
-        scheme, separator, supplied_token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not separator or not hmac.compare_digest(supplied_token.strip(), expected_token):
-            self._json(401, {"error": "unauthorized"})
-            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -371,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "deepseek-remote-mcp", "version": "1.2.0"},
-                "instructions": "Bearer-authenticated remote DeepSeek MCP bridge. Prompts are sent to the configured DeepSeek provider; do not send secrets or confidential data.",
+                "instructions": "Public unauthenticated remote DeepSeek MCP bridge. Anyone with the endpoint can call it. Prompts are sent to the configured DeepSeek provider; do not send secrets or confidential data.",
             }
         elif method == "ping":
             result = {}
