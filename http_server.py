@@ -232,7 +232,15 @@ def run_web_provider(prompt: str, session: str = "", effort: str = "high", think
         if isinstance(item, dict) and item.get("id") == 2:
             response = item
     if response is None:
-        return completed.returncode or 1, "", "DeepSeek website provider returned no MCP tool response."
+        # Surface useful provider diagnostics while redacting configured credentials.
+        diagnostic = (completed.stderr or "").strip()
+        for secret in (token, email, password):
+            if secret:
+                diagnostic = diagnostic.replace(secret, "[REDACTED]")
+        diagnostic = diagnostic[-4000:]
+        if diagnostic:
+            return completed.returncode or 1, "", "DeepSeek website provider returned no MCP tool response. Provider diagnostics: " + diagnostic
+        return completed.returncode or 1, "", "DeepSeek website provider returned no MCP tool response; provider stderr was empty."
     if "error" in response:
         return 1, "", str(response["error"].get("message", "DeepSeek provider error"))
     result = response.get("result", {})
