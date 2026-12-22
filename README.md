@@ -65,3 +65,36 @@ python install.py
 ## Authentication setup
 
 In Render, keep `MCP_AUTH_TOKEN` set as a secret environment variable. In the MCP client, select Bearer/API-key authentication and use the exact same token value. Do not select **No authentication**. If the token must be rotated, update the Render secret and the MCP client's credential together.
+
+
+## Optional free DeepSeek Web MCP provider
+
+The upstream project is pinned as a Git submodule at `providers/deepseek-mcp-server`:
+https://github.com/booleamu/deepseek-mcp-server
+
+This provider supports DeepSeek's website-backed mode (no paid API key) using either
+`DEEPSEEK_USER_TOKEN` or `DEEPSEEK_EMAIL` + `DEEPSEEK_PASSWORD`. Prefer a user
+token; do not commit credentials to Git. This uses the unofficial
+`chat.deepseek.com` web interface, which may change or rate-limit access.
+
+### Initialize and run locally
+
+```bash
+git clone --recurse-submodules https://github.com/andagaindeath3-blip/Deepsek.git
+cd Deepsek/providers/deepseek-mcp-server
+npm ci
+npm run build
+DEEPSEEK_USER_TOKEN="YOUR_DEEPSEEK_WEB_TOKEN" npm start
+```
+
+For an existing clone, initialize the provider with:
+
+```bash
+git submodule update --init --recursive
+```
+
+The upstream provider uses MCP STDIO transport. It is a separate local MCP process;
+it is not automatically exposed by the existing Render HTTP endpoint. Do not add a
+DeepSeek web token or account password to GitHub. Do not place a personal web token
+in the shared Render service unless that service's access controls are enabled and
+verified.

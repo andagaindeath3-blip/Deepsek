@@ -1,0 +1,3 @@
+[submodule "providers/deepseek-mcp-server"]
+	path = providers/deepseek-mcp-server
+	url = https://github.com/booleamu/deepseek-mcp-server.git
