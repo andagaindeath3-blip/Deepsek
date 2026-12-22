@@ -22,8 +22,9 @@ MAX_BODY = 1_500_000
 CLI_TIMEOUT = 550
 CONFIG_DIR = Path(os.environ.get("DEEPSEEK_CONFIG_DIR", "/tmp/deepseek-config"))
 STATE_DIR = Path(os.environ.get("DEEPSEEK_STATE_DIR", "/tmp/deepseek-state"))
-RATE_LOCK = threading.Lock()
-LAST_CALL = 0.0
+STATE_LOCK = threading.RLock()
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+STORAGE_READY = False
 
 TOOLS = [
     {
@@ -54,6 +55,104 @@ TOOLS = [
 ]
 
 
+
+def _state_archive() -> bytes:
+    import io
+    import tarfile
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for root, prefix in ((CONFIG_DIR, "config"), (STATE_DIR, "state")):
+            root.mkdir(parents=True, exist_ok=True)
+            for current, dirs, files in os.walk(root, followlinks=False):
+                dirs[:] = [d for d in dirs if not (Path(current) / d).is_symlink()]
+                for filename in files:
+                    path = Path(current) / filename
+                    if path.is_symlink() or not path.is_file():
+                        continue
+                    relative = path.relative_to(root).as_posix()
+                    archive.add(path, arcname=f"{prefix}/{relative}", recursive=False)
+    return buffer.getvalue()
+
+
+def _restore_archive(payload: bytes) -> None:
+    import io
+    import tarfile
+
+    roots = {"config": CONFIG_DIR, "state": STATE_DIR}
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+        for member in archive.getmembers():
+            parts = Path(member.name).parts
+            if not parts or parts[0] not in roots or len(parts) < 2:
+                continue
+            if not member.isfile():
+                continue
+            root = roots[parts[0]]
+            destination = root.joinpath(*parts[1:])
+            if not destination.resolve().is_relative_to(root.resolve()):
+                continue
+            source = archive.extractfile(member)
+            if source is None:
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with source, destination.open("wb") as target:
+                target.write(source.read())
+            try:
+                destination.chmod(member.mode & 0o600)
+            except OSError:
+                pass
+
+
+def initialize_persistent_storage() -> None:
+    global STORAGE_READY
+    if not DATABASE_URL:
+        STORAGE_READY = True
+        print("DATABASE_URL is not configured; using ephemeral local state.", flush=True)
+        return
+    import psycopg
+
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with psycopg.connect(DATABASE_URL, connect_timeout=15) as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS public.deepseek_mcp_state (
+                state_key TEXT PRIMARY KEY CHECK (state_key = 'default'),
+                payload BYTEA NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """)
+        row = connection.execute(
+            "SELECT payload FROM public.deepseek_mcp_state WHERE state_key = 'default'"
+        ).fetchone()
+        if row and row[0]:
+            _restore_archive(bytes(row[0]))
+        else:
+            connection.execute(
+                """INSERT INTO public.deepseek_mcp_state (state_key, payload)
+                   VALUES ('default', %s)
+                   ON CONFLICT (state_key) DO NOTHING""",
+                (_state_archive(),),
+            )
+    STORAGE_READY = True
+    print("Persistent DeepSeek state storage is ready.", flush=True)
+
+
+def persist_state() -> None:
+    if not DATABASE_URL:
+        return
+    import psycopg
+
+    payload = _state_archive()
+    with psycopg.connect(DATABASE_URL, connect_timeout=15) as connection:
+        connection.execute(
+            """INSERT INTO public.deepseek_mcp_state (state_key, payload, updated_at)
+               VALUES ('default', %s, now())
+               ON CONFLICT (state_key) DO UPDATE
+               SET payload = EXCLUDED.payload, updated_at = now()""",
+            (payload,),
+        )
+
+
 def run_cli(args: list[str], timeout: int = CLI_TIMEOUT) -> tuple[int, str, str]:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -62,17 +161,25 @@ def run_cli(args: list[str], timeout: int = CLI_TIMEOUT) -> tuple[int, str, str]
         env.pop(key, None)
     env["DEEPSEEK_CONFIG_DIR"] = str(CONFIG_DIR)
     env["DEEPSEEK_STATE_DIR"] = str(STATE_DIR)
-    try:
-        p = subprocess.run(
-            [CLI, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, env=env, shell=False, check=False,
-        )
-        return p.returncode, p.stdout.strip(), p.stderr.strip()
-    except subprocess.TimeoutExpired:
-        return 124, "", f"DeepSeek request timed out after {timeout} seconds."
-    except OSError as exc:
-        return 126, "", f"Could not start DeepSeek CLI: {exc}"
+    with STATE_LOCK:
+        try:
+            p = subprocess.run(
+                [CLI, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                timeout=timeout, env=env, shell=False, check=False,
+            )
+            result = (p.returncode, p.stdout.strip(), p.stderr.strip())
+        except subprocess.TimeoutExpired:
+            result = (124, "", f"DeepSeek request timed out after {timeout} seconds.")
+        except OSError as exc:
+            result = (126, "", f"Could not start DeepSeek CLI: {exc}")
+        try:
+            persist_state()
+        except Exception as exc:
+            print(f"Persistent state save failed: {type(exc).__name__}", flush=True)
+            if DATABASE_URL:
+                return 125, "", "Persistent state could not be saved; the operation was not confirmed."
+        return result
 
 
 def tool_result(name: str, args: Any) -> dict[str, Any]:
@@ -222,4 +329,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if not AUTH_TOKEN or len(AUTH_TOKEN) < 32:
         raise SystemExit("MCP_AUTH_TOKEN must be configured with at least 32 characters.")
+    initialize_persistent_storage()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
