@@ -217,8 +217,10 @@ def tool_result(name: str, args: Any) -> dict[str, Any]:
             failed = code != 0
     else:
         value, failed = f"Unknown tool: {name}", True
-    if name != "deepseek_chat":
-        failed = (name == "deepseek_free_setup" and value.startswith("Free-tier enrollment failed")) or (name == "deepseek_free_status" and value.startswith("Could not read"))
+    if name == "deepseek_free_setup":
+        failed = code != 0
+    elif name == "deepseek_free_status":
+        failed = code != 0 or value.startswith("Could not read")
     return {"content": [{"type": "text", "text": value}], "isError": bool(failed)}
 
 
