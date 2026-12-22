@@ -185,6 +185,16 @@ def run_cli(args: list[str], timeout: int = CLI_TIMEOUT) -> tuple[int, str, str]
 def tool_result(name: str, args: Any) -> dict[str, Any]:
     if not isinstance(args, dict):
         return {"content": [{"type": "text", "text": "Tool arguments must be an object."}], "isError": True}
+    allowed_arguments = {
+        "deepseek_free_setup": set(),
+        "deepseek_free_status": set(),
+        "deepseek_chat": {"prompt", "session", "effort", "think"},
+    }
+    if name not in allowed_arguments:
+        return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
+    unexpected = set(args) - allowed_arguments[name]
+    if unexpected:
+        return {"content": [{"type": "text", "text": "Unexpected argument(s): " + ", ".join(sorted(unexpected))}], "isError": True}
     if name == "deepseek_free_setup":
         code, out, err = run_cli(["free"], 120)
         value = out or err or ("Free-tier enrollment completed." if code == 0 else f"CLI exited with code {code}")
