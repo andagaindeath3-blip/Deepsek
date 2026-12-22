@@ -1,6 +1,6 @@
 # DeepSeek Free Desktop + Remote MCP
 
-This repository contains the original local STDIO bridge and a Bearer-protected remote MCP server for Render.
+This repository contains a local STDIO bridge and a Bearer-protected remote MCP server for Render.
 
 ## Hosted MCP service
 
@@ -32,15 +32,13 @@ Do not put the token in GitHub or source code. Read/copy it only from Render's E
 
 ### Available tools
 
-- `deepseek_free_setup` — enroll the shared service in the community free tier.
-- `deepseek_free_status` — inspect the shared enrollment/quota status.
-- `deepseek_chat` — send a prompt to DeepSeek Flash. Optional arguments: `session`, `effort` (`low`, `high`, or `max`), and `think`.
+- `deepseek_chat` — sends a prompt through the configured DeepSeek CLI provider. Arguments: `prompt` (required), optional `session`, `effort` (`low`, `high`, or `max`) and `think`.
 
-The free-tier enrollment and quota are shared by all callers of this hosted service. Avoid running setup repeatedly unless the status tool indicates setup is needed.
+The current hosted implementation requires `DEEPSEEK_API_KEY`. The website-session provider in `providers/deepseek-mcp-server` has not yet been integrated into the Render HTTP process.
 
-### Provider fallback
+### Provider configuration
 
-By default, chat uses the community no-key free gateway. If that shared pool returns HTTP 402 because its upstream credit is unavailable, configure `DEEPSEEK_API_KEY` as a secret environment variable on the Render service (Dashboard → Environment). The server passes it to the CLI without logging it, and chat then uses the official DeepSeek API instead of the community pool. Never paste the key into chat, source files, or GitHub. You can leave the key unset to continue using the free community gateway when its pool is available.
+The hosted `deepseek_chat` command currently uses the DeepSeek API configured by `DEEPSEEK_BASE_URL` and `DEEPSEEK_MODEL`, with `DEEPSEEK_API_KEY` stored only in Render Environment. The community web-session provider is a separate upstream STDIO server and is not yet available through the hosted endpoint. Do not assume a no-key website-backed mode is active on Render.
 
 ## Persistent state
 
