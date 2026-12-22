@@ -136,8 +136,27 @@ class Handler(BaseHTTPRequestHandler):
         expected = "Bearer " + AUTH_TOKEN
         return bool(AUTH_TOKEN) and hmac.compare_digest(supplied, expected)
 
+    def do_HEAD(self) -> None:
+        if self.path in ("/", "/healthz"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif self.path == "/mcp":
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
     def do_GET(self) -> None:
-        if self.path == "/healthz":
+        if self.path == "/":
+            self._json(200, {"service": "DeepSeek Remote MCP", "endpoint": "/mcp", "health": "/healthz"})
+        elif self.path == "/healthz":
             self._json(200, {"ok": True, "service": "deepseek-remote-mcp"})
         elif self.path == "/mcp":
             self.send_response(405)
