@@ -34,11 +34,11 @@ Do not put the token in GitHub or source code. Read/copy it only from Render's E
 
 - `deepseek_chat` — sends a prompt through the configured DeepSeek CLI provider. Arguments: `prompt` (required), optional `session`, `effort` (`low`, `high`, or `max`) and `think`.
 
-The hosted implementation bundles the pinned `booleamu/deepseek-mcp-server` provider. When `DEEPSEEK_USER_TOKEN` is set, `deepseek_chat` uses the DeepSeek website session first; the API-key CLI remains the fallback when no website token is configured.
+The hosted implementation bundles the pinned `booleamu/deepseek-mcp-server` provider. It supports the provider's free website login with `DEEPSEEK_EMAIL` and `DEEPSEEK_PASSWORD`; no paid API key or manually extracted user token is needed. `DEEPSEEK_USER_TOKEN` is an optional alternative.
 
 ### Provider configuration
 
-Set `DEEPSEEK_USER_TOKEN` as a secret in Render Environment to enable website-backed mode. The HTTP adapter starts the pinned upstream STDIO MCP provider for each chat call and translates the `deepseek_chat` tool call. If the website token is absent, the existing official API mode is used when `DEEPSEEK_API_KEY` is configured. Never commit either credential. Website-backed mode uses an unofficial internal web interface and may stop working or be rate-limited if DeepSeek changes it.
+Set `DEEPSEEK_EMAIL` and `DEEPSEEK_PASSWORD` as secret environment variables in Render to enable free website-backed mode. The HTTP adapter starts the pinned upstream STDIO MCP provider for each chat call and translates the `deepseek_chat` tool call. Alternatively, set `DEEPSEEK_USER_TOKEN`; when both website methods are present, the token takes precedence. The official paid API is not required for website mode. Never commit credentials. Website-backed mode uses an unofficial internal web interface and may stop working, be rate-limited, or reject automated login if DeepSeek changes its protections.
 
 ## Persistent state
 
@@ -71,9 +71,10 @@ The upstream project is pinned as a Git submodule at `providers/deepseek-mcp-ser
 https://github.com/booleamu/deepseek-mcp-server
 
 This provider supports DeepSeek's website-backed mode (no paid API key) using either
-`DEEPSEEK_USER_TOKEN` or `DEEPSEEK_EMAIL` + `DEEPSEEK_PASSWORD`. Prefer a user
-token; do not commit credentials to Git. This uses the unofficial
-`chat.deepseek.com` web interface, which may change or rate-limit access.
+`DEEPSEEK_EMAIL` + `DEEPSEEK_PASSWORD` (no manually extracted token required) or
+`DEEPSEEK_USER_TOKEN` as an alternative. Keep credentials in Render secrets, never
+in Git. This uses the unofficial `chat.deepseek.com` web interface, which may change,
+rate-limit access, or reject automated login.
 
 ### Initialize and run locally
 
