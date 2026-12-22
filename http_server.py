@@ -286,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _resource_metadata(self) -> dict[str, Any]:
-        return {"resource": MCP_PUBLIC_URL, "authorization_servers": [AUTH0_ISSUER], "scopes_supported": ["openid", "profile", "offline_access"], "bearer_methods_supported": ["header"]}
+        return {"resource": MCP_PUBLIC_URL, "authorization_servers": [AUTH0_ISSUER], "scopes_supported": ["openid", "profile", "offline_access", "mcp:invoke"], "bearer_methods_supported": ["header"]}
 
     def do_HEAD(self) -> None:
         if self.path in ("/", "/healthz"):
