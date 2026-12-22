@@ -270,7 +270,8 @@ class Handler(BaseHTTPRequestHandler):
             jwks = PyJWKClient(AUTH0_JWKS_URL, cache_jwk_set=True, lifespan=300)
             signing_key = jwks.get_signing_key_from_jwt(token)
             claims = jwt.decode(token, signing_key.key, algorithms=["RS256"], audience=AUTH0_AUDIENCE, issuer=AUTH0_ISSUER, options={"require": ["exp", "iat", "iss", "aud", "sub"]}, leeway=60)
-            return bool(claims.get("sub"))
+            granted_scopes = set(str(claims.get("scope", "")).split())
+            return bool(claims.get("sub")) and "mcp:invoke" in granted_scopes
         except Exception:
             return False
 
