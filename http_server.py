@@ -155,9 +155,11 @@ def persist_state() -> None:
 def run_cli(args: list[str], timeout: int = CLI_TIMEOUT) -> tuple[int, str, str]:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    # Preserve explicitly configured provider settings. In particular, a
+    # Render secret named DEEPSEEK_API_KEY must reach the CLI so it can fall
+    # back to the official DeepSeek API when the community free pool is empty.
+    # The environment is never logged; request bodies and secrets stay private.
     env = os.environ.copy()
-    for key in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_FREE_URL"):
-        env.pop(key, None)
     env["DEEPSEEK_CONFIG_DIR"] = str(CONFIG_DIR)
     env["DEEPSEEK_STATE_DIR"] = str(STATE_DIR)
     with STATE_LOCK:
