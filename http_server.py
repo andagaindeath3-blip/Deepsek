@@ -38,7 +38,7 @@ TOOLS = [
     },
     {
         "name": "deepseek_chat",
-        "description": "Send a prompt to DeepSeek Flash through the community free-tier gateway. Prompts leave this server and are sent to the third-party gateway.",
+        "description": "Send a prompt to DeepSeek Flash. Uses DEEPSEEK_API_KEY from the Render service environment when configured; otherwise uses the community free-tier gateway. Prompts are sent to the selected provider.",
         "inputSchema": {
             "type": "object",
             "properties": {
