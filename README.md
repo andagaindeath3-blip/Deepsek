@@ -1,17 +1,61 @@
 # DeepSeek Free Desktop + Remote MCP
 
-This repository contains the original local STDIO bridge and a separate authenticated HTTP MCP adapter for hosting on Render.
+This repository contains the original local STDIO bridge and an authenticated remote MCP server for Render.
 
-## Render remote MCP
+## Hosted MCP service
 
-- Runtime: Docker (multi-stage image builds the upstream DeepSeek CLI and runs the Python HTTP adapter).
-- Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`
-- Health: `https://YOUR-SERVICE.onrender.com/healthz`
-- Transport: stateless Streamable HTTP MCP, JSON-RPC over POST.
-- Authentication: HTTP Bearer token supplied as the Render environment variable `MCP_AUTH_TOKEN` (minimum 32 characters).
+- MCP endpoint: `https://deepseek-remote-mcp.onrender.com/mcp`
+- Health check: `https://deepseek-remote-mcp.onrender.com/healthz`
+- Transport: stateless JSON-RPC over Streamable HTTP (POST).
+- Authentication: HTTP Bearer token, configured only on the Render service as `MCP_AUTH_TOKEN` (minimum 32 characters).
+- Runtime: Docker on Render.
 
-Set `MCP_AUTH_TOKEN` in Render before using the endpoint. Never commit it to GitHub or expose it in client-side code.
+The service requires a valid Bearer token for every MCP POST request. Keep the token in the MCP client's server-side secret/environment configuration. Do not put it in browser code, commit it to Git, paste it into issue trackers, or share it in chat.
 
-The service uses the community no-key DeepSeek gateway, not the official paid DeepSeek API. Its free-tier enrollment and daily quota are shared by the service's authorized caller(s), and prompts are sent to the third-party gateway. Do not send secrets or confidential data.
+### MCP client configuration
 
-The service currently stores free-tier state in the container's temporary filesystem. A restart or redeploy can require running `deepseek_free_setup` again and may reset local session state. The original local STDIO installation remains available separately via `python install.py`.
+For an MCP client that supports remote Streamable HTTP servers, add a server entry equivalent to:
+
+```json
+{
+  "mcpServers": {
+    "deepseek-remote": {
+      "type": "http",
+      "url": "https://deepseek-remote-mcp.onrender.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DEEPSEEK_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Replace `${DEEPSEEK_MCP_TOKEN}` using the client's supported secret/environment-variable mechanism. Some clients use a different configuration format; preserve the endpoint and Authorization header semantics.
+
+### Available tools
+
+- `deepseek_free_setup` — enroll the shared service in the community free tier.
+- `deepseek_free_status` — inspect the shared enrollment/quota status.
+- `deepseek_chat` — send a prompt to DeepSeek Flash. Optional arguments: `session`, `effort` (`low`, `high`, or `max`), and `think`.
+
+The free-tier enrollment and quota are shared by authorized callers of this hosted service. Avoid running setup repeatedly unless the status tool indicates setup is needed.
+
+## Persistent state
+
+The hosted adapter uses Neon PostgreSQL when `DATABASE_URL` is configured. It stores a compressed archive of the DeepSeek CLI config and session state in `public.deepseek_mcp_state`, restores that archive during startup, and saves it after CLI operations. If `DATABASE_URL` is absent, the service falls back to ephemeral container storage; state may then be lost on restart or redeploy.
+
+The database archive can contain local CLI configuration and session data. Restrict database access and do not share its connection string. Neon persistence does not make the third-party free gateway private or change its data-handling practices.
+
+## Privacy and service limitations
+
+This is a community bridge, not an official DeepSeek API or an OpenAI-operated integration. Prompts are sent to the third-party community gateway. Do not submit passwords, API keys, wallet seed phrases, private keys, personal records, or confidential business information.
+
+The Render Free service may sleep when idle and can have cold-start delays. The free gateway may impose shared quotas, availability limits, or change its behavior independently of this repository.
+
+## Local STDIO installation
+
+The original local desktop bridge remains separate from the hosted HTTP service. Install it using:
+
+```bash
+python install.py
+```
