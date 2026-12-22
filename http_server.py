@@ -6,7 +6,6 @@ MCP client. The free-tier enrollment and quota are shared by this service.
 """
 from __future__ import annotations
 
-import hmac
 import json
 import os
 import subprocess
@@ -24,7 +23,6 @@ CONFIG_DIR = Path(os.environ.get("DEEPSEEK_CONFIG_DIR", "/tmp/deepseek-config"))
 STATE_DIR = Path(os.environ.get("DEEPSEEK_STATE_DIR", "/tmp/deepseek-state"))
 STATE_LOCK = threading.RLock()
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
-MCP_AUTH_TOKEN = os.environ.get("MCP_AUTH_TOKEN", "").strip()
 STORAGE_READY = False
 
 TOOLS = [
@@ -287,23 +285,6 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/mcp":
             self._json(404, {"error": "not_found"})
             return
-        # Fail closed: the MCP endpoint must never become public if the
-        # Render secret is missing. Health checks remain public for Render.
-        if not MCP_AUTH_TOKEN:
-            self._json(503, {"error": "mcp_auth_not_configured"})
-            return
-        supplied = self.headers.get("Authorization", "")
-        expected = "Bearer " + MCP_AUTH_TOKEN
-        if not hmac.compare_digest(supplied, expected):
-            self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Bearer realm="DeepSeek MCP"')
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            body = json.dumps({"error": "unauthorized"}, separators=(",", ":")).encode()
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -333,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "deepseek-remote-mcp", "version": "1.0.0"},
-                "instructions": "Private remote DeepSeek MCP bridge. Requests require the configured Bearer token. Prompts are sent to the selected provider; do not send secrets or confidential data.",
+                "instructions": "Public remote DeepSeek MCP bridge without authentication. Anyone who knows this endpoint can call its tools. Prompts are sent to the selected provider; do not send secrets or confidential data.",
             }
         elif method == "ping":
             result = {}
