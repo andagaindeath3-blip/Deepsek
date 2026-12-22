@@ -33,7 +33,7 @@ STORAGE_READY = False
 TOOLS = [
     {
         "name": "deepseek_chat",
-        "description": "Send a prompt to DeepSeek. Uses the DeepSeek website session when DEEPSEEK_USER_TOKEN is configured; otherwise uses the configured API key.",
+        "description": "Send a prompt to DeepSeek. Uses the free DeepSeek website provider with DEEPSEEK_USER_TOKEN or DEEPSEEK_EMAIL plus DEEPSEEK_PASSWORD; falls back to the official API only when website credentials are absent.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -182,8 +182,10 @@ def run_web_provider(prompt: str, session: str = "", effort: str = "high", think
     if not WEB_PROVIDER_ENTRY.is_file():
         return 126, "", "The bundled DeepSeek web provider is not installed in this image."
     token = os.environ.get("DEEPSEEK_USER_TOKEN", "").strip()
-    if not token:
-        return 126, "", "DEEPSEEK_USER_TOKEN is not configured in Render Environment."
+    email = os.environ.get("DEEPSEEK_EMAIL", "").strip()
+    password = os.environ.get("DEEPSEEK_PASSWORD", "")
+    if not token and not (email and password):
+        return 126, "", "Configure DEEPSEEK_EMAIL and DEEPSEEK_PASSWORD (free website login), or DEEPSEEK_USER_TOKEN, in Render Environment."
     requests = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-03-26", "capabilities": {},
@@ -199,9 +201,18 @@ def run_web_provider(prompt: str, session: str = "", effort: str = "high", think
     ]
     payload = "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in requests)
     env = os.environ.copy()
+    # Force the upstream provider into its free website-backed auth mode.
+    # Prefer an explicitly supplied website token; otherwise use email/password.
     env.pop("DEEPSEEK_API_KEY", None)
     env.pop("DEEPSEEK_BASE_URL", None)
-    env["DEEPSEEK_USER_TOKEN"] = token
+    if token:
+        env.pop("DEEPSEEK_EMAIL", None)
+        env.pop("DEEPSEEK_PASSWORD", None)
+        env["DEEPSEEK_USER_TOKEN"] = token
+    else:
+        env.pop("DEEPSEEK_USER_TOKEN", None)
+        env["DEEPSEEK_EMAIL"] = email
+        env["DEEPSEEK_PASSWORD"] = password
     with WEB_PROVIDER_LOCK:
         try:
             completed = subprocess.run(
@@ -254,7 +265,7 @@ def tool_result(name: str, args: Any) -> dict[str, Any]:
             value, failed = "Invalid effort or think value.", True
         elif session and (not isinstance(session, str) or len(session) > 64 or not all(c.isalnum() or c in "_-" for c in session)):
             value, failed = "session may contain only letters, digits, underscore and hyphen (max 64).", True
-        elif os.environ.get("DEEPSEEK_USER_TOKEN", "").strip():
+        elif os.environ.get("DEEPSEEK_USER_TOKEN", "").strip() or (os.environ.get("DEEPSEEK_EMAIL", "").strip() and os.environ.get("DEEPSEEK_PASSWORD", "")):
             code, out, err = run_web_provider(prompt, session, effort, think)
             value = out if code == 0 and out else ("DeepSeek website request failed. " + (err or out or f"Provider exited with code {code}"))
             failed = code != 0
@@ -266,7 +277,7 @@ def tool_result(name: str, args: Any) -> dict[str, Any]:
             value = out if code == 0 and out else ("DeepSeek API request failed. " + (err or out or f"CLI exited with code {code}"))
             failed = code != 0
         else:
-            value, failed = "Configure DEEPSEEK_USER_TOKEN for website-backed mode, or DEEPSEEK_API_KEY for official API mode, in the private Render environment.", True
+            value, failed = "Configure DEEPSEEK_EMAIL and DEEPSEEK_PASSWORD for free website-backed mode (no API key or user token needed), or DEEPSEEK_USER_TOKEN as an alternative, in the private Render environment.", True
     else:
         value, failed = f"Unknown tool: {name}", True
     return {"content": [{"type": "text", "text": value}], "isError": bool(failed)}
