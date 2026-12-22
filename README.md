@@ -27,7 +27,7 @@ For an MCP client that supports remote Streamable HTTP servers and unauthenticat
 }
 ```
 
-Replace `${DEEPSEEK_MCP_TOKEN}` using the client's supported secret/environment-variable mechanism. Some clients use a different configuration format; preserve the endpoint and Authorization header semantics.
+No Authorization header is required. Keep the endpoint URL exactly as shown.
 
 ### Available tools
 
@@ -36,6 +36,10 @@ Replace `${DEEPSEEK_MCP_TOKEN}` using the client's supported secret/environment-
 - `deepseek_chat` — send a prompt to DeepSeek Flash. Optional arguments: `session`, `effort` (`low`, `high`, or `max`), and `think`.
 
 The free-tier enrollment and quota are shared by all callers of this hosted service. Avoid running setup repeatedly unless the status tool indicates setup is needed.
+
+### Provider fallback
+
+By default, chat uses the community no-key free gateway. If that shared pool returns HTTP 402 because its upstream credit is unavailable, configure `DEEPSEEK_API_KEY` as a secret environment variable on the Render service (Dashboard → Environment). The server passes it to the CLI without logging it, and chat then uses the official DeepSeek API instead of the community pool. Never paste the key into chat, source files, or GitHub. You can leave the key unset to continue using the free community gateway when its pool is available.
 
 ## Persistent state
 
