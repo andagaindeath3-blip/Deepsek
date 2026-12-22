@@ -6,7 +6,7 @@ FROM node:22-bookworm-slim AS web-provider-build
 ARG DEEPSEEK_PROVIDER_COMMIT=f29e0de85fbe433c6d371b2649df9f0366f007f8
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-RUN git clone https://github.com/booleamu/deepseek-mcp-server.git . && git checkout ${DEEPSEEK_PROVIDER_COMMIT} && npm ci && npm run build && npm prune --omit=dev
+RUN git clone https://github.com/booleamu/deepseek-mcp-server.git . && git checkout ${DEEPSEEK_PROVIDER_COMMIT} && node --input-type=module -e 'import fs from "node:fs"; const p="src/web-client.ts"; let s=fs.readFileSync(p,"utf8"); const before="        const data = await res.json();\n        if (data.code === 0 && data.data?.biz_data?.user?.token) {"; const after="        const responseText = await res.text();\n        let data;\n        try { data = JSON.parse(responseText); } catch {\n          console.error(`[DeepSeek MCP] Login HTTP ${res.status}; content-type=${res.headers.get(\"content-type\") || \"unknown\"}; response-bytes=${Buffer.byteLength(responseText)}; response-not-json`);\n          continue;\n        }\n        if (data.code === 0 && data.data?.biz_data?.user?.token) {"; if (!s.includes(before)) throw new Error("login response parser anchor not found"); fs.writeFileSync(p,s.replace(before,after));' && npm ci && npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=10000 DEEPSEEK_CONFIG_DIR=/tmp/deepseek-config DEEPSEEK_STATE_DIR=/tmp/deepseek-state DEEPSEEK_WEB_PROVIDER_ENTRY=/opt/deepseek-web-provider/dist/index.js
