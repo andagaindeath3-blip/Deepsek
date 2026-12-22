@@ -20,6 +20,8 @@ MCP_PUBLIC_URL = os.environ.get("MCP_PUBLIC_URL", "https://deepseek-remote-mcp.o
 CLI = os.environ.get("DEEPSEEK_CLI", "deepseek")
 DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
 DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
+WEB_PROVIDER_ENTRY = Path(os.environ.get("DEEPSEEK_WEB_PROVIDER_ENTRY", "/opt/deepseek-web-provider/dist/index.js"))
+WEB_PROVIDER_LOCK = threading.RLock()
 MAX_BODY = 1_500_000
 CLI_TIMEOUT = 550
 CONFIG_DIR = Path(os.environ.get("DEEPSEEK_CONFIG_DIR", "/tmp/deepseek-config"))
@@ -31,7 +33,7 @@ STORAGE_READY = False
 TOOLS = [
     {
         "name": "deepseek_chat",
-        "description": "Send a prompt to DeepSeek using the configured DeepSeek model. Requires DEEPSEEK_API_KEY in the Render environment. Prompts are sent to DeepSeek's hosted API.",
+        "description": "Send a prompt to DeepSeek. Uses the DeepSeek website session when DEEPSEEK_USER_TOKEN is configured; otherwise uses the configured API key.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -174,6 +176,62 @@ def run_cli(args: list[str], timeout: int = CLI_TIMEOUT) -> tuple[int, str, str]
         return result
 
 
+
+def run_web_provider(prompt: str, session: str = "", effort: str = "high", think: bool = True) -> tuple[int, str, str]:
+    """Run the pinned upstream MCP provider through its STDIO JSON-RPC interface."""
+    if not WEB_PROVIDER_ENTRY.is_file():
+        return 126, "", "The bundled DeepSeek web provider is not installed in this image."
+    token = os.environ.get("DEEPSEEK_USER_TOKEN", "").strip()
+    if not token:
+        return 126, "", "DEEPSEEK_USER_TOKEN is not configured in Render Environment."
+    requests = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-03-26", "capabilities": {},
+            "clientInfo": {"name": "deepseek-remote-mcp", "version": "1.0.0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "deepseek_chat", "arguments": {
+                "message": prompt,
+                "model": DEEPSEEK_MODEL if DEEPSEEK_MODEL in ("deepseek-chat", "deepseek-reasoner") else "deepseek-chat",
+                "max_tokens": 8192 if effort == "max" else 4096,
+                "temperature": 0.2 if effort == "low" else 0.7,
+                "session_key": session or None}}}
+    ]
+    payload = "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in requests)
+    env = os.environ.copy()
+    env.pop("DEEPSEEK_API_KEY", None)
+    env.pop("DEEPSEEK_BASE_URL", None)
+    env["DEEPSEEK_USER_TOKEN"] = token
+    with WEB_PROVIDER_LOCK:
+        try:
+            completed = subprocess.run(
+                ["node", str(WEB_PROVIDER_ENTRY)], input=payload,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                encoding="utf-8", errors="replace", timeout=CLI_TIMEOUT,
+                env=env, shell=False, check=False)
+        except subprocess.TimeoutExpired:
+            return 124, "", "DeepSeek website request timed out."
+        except OSError as exc:
+            return 126, "", f"Could not start DeepSeek website provider: {type(exc).__name__}"
+    response = None
+    for line in completed.stdout.splitlines():
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict) and item.get("id") == 2:
+            response = item
+    if response is None:
+        return completed.returncode or 1, "", "DeepSeek website provider returned no MCP tool response."
+    if "error" in response:
+        return 1, "", str(response["error"].get("message", "DeepSeek provider error"))
+    result = response.get("result", {})
+    parts = result.get("content", [])
+    output = "\\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("type") == "text").strip()
+    failed = bool(result.get("isError")) or not output
+    return (1 if failed else 0), output, ("DeepSeek website provider reported an error." if failed else "")
+
+
 def tool_result(name: str, args: Any) -> dict[str, Any]:
     if not isinstance(args, dict):
         return {"content": [{"type": "text", "text": "Tool arguments must be an object."}], "isError": True}
@@ -196,15 +254,19 @@ def tool_result(name: str, args: Any) -> dict[str, Any]:
             value, failed = "Invalid effort or think value.", True
         elif session and (not isinstance(session, str) or len(session) > 64 or not all(c.isalnum() or c in "_-" for c in session)):
             value, failed = "session may contain only letters, digits, underscore and hyphen (max 64).", True
-        elif not os.environ.get("DEEPSEEK_API_KEY"):
-            value, failed = "DEEPSEEK_API_KEY is not configured on the server. Add it in the private Render environment before using DeepSeek.", True
-        else:
+        elif os.environ.get("DEEPSEEK_USER_TOKEN", "").strip():
+            code, out, err = run_web_provider(prompt, session, effort, think)
+            value = out if code == 0 and out else ("DeepSeek website request failed. " + (err or out or f"Provider exited with code {code}"))
+            failed = code != 0
+        elif os.environ.get("DEEPSEEK_API_KEY"):
             command = ["chat", prompt, "--model", DEEPSEEK_MODEL, "--effort", effort, "--think", "on" if think else "off", "--stream=false"]
             if session:
                 command.extend(["--session", session])
             code, out, err = run_cli(command)
             value = out if code == 0 and out else ("DeepSeek API request failed. " + (err or out or f"CLI exited with code {code}"))
             failed = code != 0
+        else:
+            value, failed = "Configure DEEPSEEK_USER_TOKEN for website-backed mode, or DEEPSEEK_API_KEY for official API mode, in the private Render environment.", True
     else:
         value, failed = f"Unknown tool: {name}", True
     return {"content": [{"type": "text", "text": value}], "isError": bool(failed)}

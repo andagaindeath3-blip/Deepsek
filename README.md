@@ -34,11 +34,11 @@ Do not put the token in GitHub or source code. Read/copy it only from Render's E
 
 - `deepseek_chat` — sends a prompt through the configured DeepSeek CLI provider. Arguments: `prompt` (required), optional `session`, `effort` (`low`, `high`, or `max`) and `think`.
 
-The current hosted implementation requires `DEEPSEEK_API_KEY`. The website-session provider in `providers/deepseek-mcp-server` has not yet been integrated into the Render HTTP process.
+The hosted implementation bundles the pinned `booleamu/deepseek-mcp-server` provider. When `DEEPSEEK_USER_TOKEN` is set, `deepseek_chat` uses the DeepSeek website session first; the API-key CLI remains the fallback when no website token is configured.
 
 ### Provider configuration
 
-The hosted `deepseek_chat` command currently uses the DeepSeek API configured by `DEEPSEEK_BASE_URL` and `DEEPSEEK_MODEL`, with `DEEPSEEK_API_KEY` stored only in Render Environment. The community web-session provider is a separate upstream STDIO server and is not yet available through the hosted endpoint. Do not assume a no-key website-backed mode is active on Render.
+Set `DEEPSEEK_USER_TOKEN` as a secret in Render Environment to enable website-backed mode. The HTTP adapter starts the pinned upstream STDIO MCP provider for each chat call and translates the `deepseek_chat` tool call. If the website token is absent, the existing official API mode is used when `DEEPSEEK_API_KEY` is configured. Never commit either credential. Website-backed mode uses an unofficial internal web interface and may stop working or be rate-limited if DeepSeek changes it.
 
 ## Persistent state
 
