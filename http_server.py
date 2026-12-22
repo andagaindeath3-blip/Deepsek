@@ -17,6 +17,11 @@ from typing import Any
 
 PORT = int(os.environ.get("PORT", "10000"))
 AUTH_TOKEN = os.environ.get("MCP_AUTH_TOKEN", "")
+AUTH0_DOMAIN = os.environ.get("AUTH0_DOMAIN", "").strip().removeprefix("https://").removesuffix("/")
+AUTH0_AUDIENCE = os.environ.get("AUTH0_AUDIENCE", "").strip()
+AUTH0_ISSUER = f"https://{AUTH0_DOMAIN}/" if AUTH0_DOMAIN else ""
+MCP_PUBLIC_URL = os.environ.get("MCP_PUBLIC_URL", "https://deepseek-remote-mcp.onrender.com/mcp").rstrip("/")
+AUTH0_JWKS_URL = f"https://{AUTH0_DOMAIN}/.well-known/jwks.json" if AUTH0_DOMAIN else ""
 CLI = os.environ.get("DEEPSEEK_CLI", "deepseek")
 MAX_BODY = 1_500_000
 CLI_TIMEOUT = 550
@@ -252,8 +257,36 @@ class Handler(BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         supplied = self.headers.get("Authorization", "")
-        expected = "Bearer " + AUTH_TOKEN
-        return bool(AUTH_TOKEN) and hmac.compare_digest(supplied, expected)
+        if AUTH_TOKEN and hmac.compare_digest(supplied, "Bearer " + AUTH_TOKEN):
+            return True
+        if not (AUTH0_DOMAIN and AUTH0_AUDIENCE and supplied.startswith("Bearer ")):
+            return False
+        token = supplied[7:].strip()
+        if not token or len(token) > 16384:
+            return False
+        try:
+            import jwt
+            from jwt import PyJWKClient
+            jwks = PyJWKClient(AUTH0_JWKS_URL, cache_jwk_set=True, lifespan=300)
+            signing_key = jwks.get_signing_key_from_jwt(token)
+            claims = jwt.decode(token, signing_key.key, algorithms=["RS256"], audience=AUTH0_AUDIENCE, issuer=AUTH0_ISSUER, options={"require": ["exp", "iat", "iss", "aud", "sub"]}, leeway=60)
+            return bool(claims.get("sub"))
+        except Exception:
+            return False
+
+    def _auth_challenge(self) -> None:
+        metadata = MCP_PUBLIC_URL.split("/mcp", 1)[0] + "/.well-known/oauth-protected-resource"
+        body = b'{"error":"unauthorized"}'
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", f'Bearer resource_metadata="{metadata}"')
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _resource_metadata(self) -> dict[str, Any]:
+        return {"resource": MCP_PUBLIC_URL, "authorization_servers": [AUTH0_ISSUER], "scopes_supported": ["openid", "profile", "offline_access"], "bearer_methods_supported": ["header"]}
 
     def do_HEAD(self) -> None:
         if self.path in ("/", "/healthz"):
@@ -277,6 +310,11 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"service": "DeepSeek Remote MCP", "endpoint": "/mcp", "health": "/healthz"})
         elif self.path == "/healthz":
             self._json(200, {"ok": True, "service": "deepseek-remote-mcp"})
+        elif self.path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
+            if not (AUTH0_DOMAIN and AUTH0_AUDIENCE):
+                self._json(404, {"error": "oauth_not_configured"})
+            else:
+                self._json(200, self._resource_metadata())
         elif self.path == "/mcp":
             self.send_response(405)
             self.send_header("Allow", "POST")
@@ -290,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not_found"})
             return
         if not self._authorized():
-            self._json(401, {"error": "unauthorized"})
+            self._auth_challenge()
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
