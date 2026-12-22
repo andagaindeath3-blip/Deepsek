@@ -17,8 +17,8 @@ from typing import Any
 PORT = int(os.environ.get("PORT", "10000"))
 MCP_PUBLIC_URL = os.environ.get("MCP_PUBLIC_URL", "https://deepseek-remote-mcp.onrender.com/mcp").rstrip("/")
 CLI = os.environ.get("DEEPSEEK_CLI", "deepseek")
-NVIDIA_BASE_URL = os.environ.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").rstrip("/")
-NVIDIA_MODEL = os.environ.get("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
+DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
+DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
 MAX_BODY = 1_500_000
 CLI_TIMEOUT = 550
 CONFIG_DIR = Path(os.environ.get("DEEPSEEK_CONFIG_DIR", "/tmp/deepseek-config"))
@@ -29,12 +29,12 @@ STORAGE_READY = False
 
 TOOLS = [
     {
-        "name": "nvidia_chat",
-        "description": "Send a prompt to NVIDIA NIM using the configured NVIDIA model. Requires NVIDIA_API_KEY in the Render environment. Prompts are sent to NVIDIA's hosted inference API.",
+        "name": "deepseek_chat",
+        "description": "Send a prompt to DeepSeek using the configured DeepSeek model. Requires DEEPSEEK_API_KEY in the Render environment. Prompts are sent to DeepSeek's hosted API.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "minLength": 1, "description": "Prompt to send to NVIDIA."},
+                "prompt": {"type": "string", "minLength": 1, "description": "Prompt to send to DeepSeek."},
                 "session": {"type": "string", "description": "Optional session name; letters, digits, underscore and hyphen only, max 64 chars."},
                 "effort": {"type": "string", "enum": ["low", "high", "max"], "default": "high"},
                 "think": {"type": "boolean", "default": True},
@@ -146,14 +146,11 @@ def persist_state() -> None:
 def run_cli(args: list[str], timeout: int = CLI_TIMEOUT) -> tuple[int, str, str]:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    # Route the existing CLI transport through NVIDIA NIM. Keep credentials
-    # server-side; never log or return them. NVIDIA_API_KEY is mapped to the
-    # CLI credential variable expected by its OpenAI-compatible provider.
+    # Route the existing CLI transport through DeepSeek. Keep credentials
+    # server-side; never log or return them.
     env = os.environ.copy()
     env["DEEPSEEK_CONFIG_DIR"] = str(CONFIG_DIR)
-    env["DEEPSEEK_BASE_URL"] = NVIDIA_BASE_URL
-    if env.get("NVIDIA_API_KEY"):
-        env["DEEPSEEK_API_KEY"] = env["NVIDIA_API_KEY"]
+    env["DEEPSEEK_BASE_URL"] = DEEPSEEK_BASE_URL
     env["DEEPSEEK_STATE_DIR"] = str(STATE_DIR)
     with STATE_LOCK:
         try:
@@ -180,14 +177,14 @@ def tool_result(name: str, args: Any) -> dict[str, Any]:
     if not isinstance(args, dict):
         return {"content": [{"type": "text", "text": "Tool arguments must be an object."}], "isError": True}
     allowed_arguments = {
-        "nvidia_chat": {"prompt", "session", "effort", "think"},
+        "deepseek_chat": {"prompt", "session", "effort", "think"},
     }
     if name not in allowed_arguments:
         return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
     unexpected = set(args) - allowed_arguments[name]
     if unexpected:
         return {"content": [{"type": "text", "text": "Unexpected argument(s): " + ", ".join(sorted(unexpected))}], "isError": True}
-    if name == "nvidia_chat":
+    if name == "deepseek_chat":
         prompt = args.get("prompt")
         effort = args.get("effort", "high")
         think = args.get("think", True)
@@ -198,14 +195,14 @@ def tool_result(name: str, args: Any) -> dict[str, Any]:
             value, failed = "Invalid effort or think value.", True
         elif session and (not isinstance(session, str) or len(session) > 64 or not all(c.isalnum() or c in "_-" for c in session)):
             value, failed = "session may contain only letters, digits, underscore and hyphen (max 64).", True
-        elif not os.environ.get("NVIDIA_API_KEY"):
-            value, failed = "NVIDIA_API_KEY is not configured on the server. Add it in the private Render environment before using NVIDIA.", True
+        elif not os.environ.get("DEEPSEEK_API_KEY"):
+            value, failed = "DEEPSEEK_API_KEY is not configured on the server. Add it in the private Render environment before using DeepSeek.", True
         else:
-            command = ["chat", prompt, "--model", NVIDIA_MODEL, "--effort", effort, "--think", "on" if think else "off", "--stream=false"]
+            command = ["chat", prompt, "--model", DEEPSEEK_MODEL, "--effort", effort, "--think", "on" if think else "off", "--stream=false"]
             if session:
                 command.extend(["--session", session])
             code, out, err = run_cli(command)
-            value = out if code == 0 and out else ("NVIDIA NIM request failed. " + (err or out or f"CLI exited with code {code}"))
+            value = out if code == 0 and out else ("DeepSeek API request failed. " + (err or out or f"CLI exited with code {code}"))
             failed = code != 0
     else:
         value, failed = f"Unknown tool: {name}", True
@@ -213,7 +210,7 @@ def tool_result(name: str, args: Any) -> dict[str, Any]:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "NVIDIARemoteMCP/1.0"
+    server_version = "DeepSeekRemoteMCP/1.0"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         # Avoid logging request bodies, prompts, auth headers, or query strings.
@@ -247,9 +244,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/":
-            self._json(200, {"service": "NVIDIA Remote MCP", "endpoint": "/mcp", "health": "/healthz"})
+            self._json(200, {"service": "DeepSeek Remote MCP", "endpoint": "/mcp", "health": "/healthz"})
         elif self.path == "/healthz":
-            self._json(200, {"ok": True, "service": "nvidia-remote-mcp"})
+            self._json(200, {"ok": True, "service": "deepseek-remote-mcp"})
         elif self.path == "/mcp":
             self.send_response(405)
             self.send_header("Allow", "POST")
@@ -290,8 +287,8 @@ class Handler(BaseHTTPRequestHandler):
             result = {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "nvidia-remote-mcp", "version": "1.0.0"},
-                "instructions": "Public remote NVIDIA MCP bridge without authentication. Anyone who knows this endpoint can call its tools. Prompts are sent to NVIDIA NIM; do not send secrets or confidential data.",
+                "serverInfo": {"name": "deepseek-remote-mcp", "version": "1.1.0"},
+                "instructions": "Public remote DeepSeek MCP bridge without authentication. Anyone who knows this endpoint can call its tools. Prompts are sent to DeepSeek; do not send secrets or confidential data.",
             }
         elif method == "ping":
             result = {}
