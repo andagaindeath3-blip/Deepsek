@@ -198,7 +198,7 @@ def run_web_provider(prompt: str, session: str = "", effort: str = "high", think
                 "temperature": 0.2 if effort == "low" else 0.7,
                 "session_key": session or None}}}
     ]
-    payload = "".join(json.dumps(item, ensure_ascii=False) + \n for item in requests)
+    payload = "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in requests)
     env = os.environ.copy()
     # Force the upstream provider into its free website-backed auth mode.
     # Prefer an explicitly supplied website token; otherwise use email/password.
@@ -237,7 +237,7 @@ def run_web_provider(prompt: str, session: str = "", effort: str = "high", think
         return 1, "", str(response["error"].get("message", "DeepSeek provider error"))
     result = response.get("result", {})
     parts = result.get("content", [])
-    output = \n.join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("type") == "text").strip()
+    output = "\\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("type") == "text").strip()
     failed = bool(result.get("isError")) or not output
     return (1 if failed else 0), output, ("DeepSeek website provider reported an error." if failed else "")
 
