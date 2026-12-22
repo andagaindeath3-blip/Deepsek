@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Authenticated, stateless Streamable HTTP MCP endpoint for Render.
+"""Public, stateless Streamable HTTP MCP endpoint for Render.
 
 This adapts the repository's existing DeepSeek CLI bridge for a single trusted
 MCP client. The free-tier enrollment and quota are shared by this service.
 """
 from __future__ import annotations
 
-import hmac
 import json
 import os
 import subprocess
@@ -16,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 PORT = int(os.environ.get("PORT", "10000"))
-AUTH_TOKEN = os.environ.get("MCP_AUTH_TOKEN", "")
 MCP_PUBLIC_URL = os.environ.get("MCP_PUBLIC_URL", "https://deepseek-remote-mcp.onrender.com/mcp").rstrip("/")
 CLI = os.environ.get("DEEPSEEK_CLI", "deepseek")
 MAX_BODY = 1_500_000
@@ -251,21 +249,6 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _authorized(self) -> bool:
-        supplied = self.headers.get("Authorization", "")
-        expected = "Bearer " + AUTH_TOKEN
-        return bool(AUTH_TOKEN) and hmac.compare_digest(supplied, expected)
-
-    def _auth_challenge(self) -> None:
-        body = b'{"error":"unauthorized"}'
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Bearer realm="deepseek-remote-mcp"')
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
     def do_HEAD(self) -> None:
         if self.path in ("/", "/healthz"):
             self.send_response(200)
@@ -300,9 +283,6 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/mcp":
             self._json(404, {"error": "not_found"})
             return
-        if not self._authorized():
-            self._auth_challenge()
-            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -332,7 +312,7 @@ class Handler(BaseHTTPRequestHandler):
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "deepseek-remote-mcp", "version": "1.0.0"},
-                "instructions": "Authenticated remote bridge to the community DeepSeek free-tier gateway. The free-tier enrollment and quota are shared by this service. Do not send secrets or confidential data.",
+                "instructions": "Public remote bridge to the community DeepSeek free-tier gateway. Anyone with the endpoint can call it; enrollment and quota are shared. Do not send secrets or confidential data.",
             }
         elif method == "ping":
             result = {}
@@ -350,7 +330,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if not AUTH_TOKEN or len(AUTH_TOKEN) < 32:
-        raise SystemExit("MCP_AUTH_TOKEN must be configured with at least 32 characters.")
     initialize_persistent_storage()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
